@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MIDI 編曲器 · Piano Roll Sequencer</title>
+<meta name="description" content="在瀏覽器裡用鋼琴捲軸編曲，匯出真正的標準 MIDI 檔案（.mid），也可匯入 .mid 音符。所有處理都在本機完成。">
+<style>
+:root{--bg:#0b0e17;--panel:#141a2b;--panel2:#1a2138;--line:#2a3352;--text:#e8ecf8;--muted:#97a3c4;--accent:#ffb02e;--accent2:#4dd0e1;--danger:#ff5d73;--ok:#3ddc97;--radius:14px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#26305a 0,transparent 60%),radial-gradient(800px 400px at 0 0,#14303a 0,transparent 55%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+a{color:var(--accent2)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
+header.top{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between;margin:8px 0 14px}
+h1{margin:0;font-size:clamp(26px,6vw,40px);letter-spacing:.02em}
+h1 .en{color:var(--accent);font-size:.55em;display:block;letter-spacing:.28em;text-transform:uppercase}
+.sub{color:var(--muted);margin:4px 0 0;max-width:640px}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:0 0 14px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.controls{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+button,.btn{appearance:none;border:1px solid var(--line);background:#232c4d;color:var(--text);border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer;font-family:inherit;min-height:42px}
+button:hover,.btn:hover{border-color:var(--accent2)}
+button.primary{background:linear-gradient(180deg,#ffc65c,var(--accent));color:#241a02;border-color:#ffcf7a;font-weight:700}
+button.danger{border-color:#5c2a38;color:#ffb3bf}
+button[disabled]{opacity:.45;cursor:not-allowed}
+button.active{outline:2px solid var(--accent);outline-offset:1px}
+label{color:var(--muted);font-size:13px;display:inline-flex;flex-direction:column;gap:3px}
+select,input[type=number]{background:#0f1426;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px;font-family:inherit;min-height:40px}
+input[type=range]{accent-color:var(--accent);width:130px;min-height:32px}
+.val{color:var(--text);font-weight:700;font-size:14px}
+.transport{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#playBtn{font-size:17px;padding:10px 22px}
+.pos{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+.pos b{color:var(--accent2)}
+.tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}
+.track{border:1px solid var(--line);border-radius:12px;padding:10px;background:rgba(10,13,24,.55);cursor:pointer;text-align:left;width:100%}
+.track.sel{outline:2px solid var(--tc,#fff);outline-offset:1px}
+.track .tname{font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--tc);flex:none}
+.track .tdesc{color:var(--muted);font-size:12.5px;margin:2px 0 8px}
+.track .trow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.track .trow button{padding:4px 10px;min-height:32px;font-size:13px}
+.track .cnt{margin-left:auto;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.rollWrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#0a0d18;max-height:62vh;-webkit-overflow-scrolling:touch}
+#roll{position:relative;min-width:100%}
+.row{position:relative;border-bottom:1px solid rgba(70,82,128,.16)}
+.row.black{background:rgba(255,255,255,.025)}
+.row.scale{background:rgba(77,208,225,.055)}
+.row.root{background:rgba(255,176,46,.09)}
+.key{position:sticky;left:0;z-index:5;width:56px;height:100%;display:flex;align-items:center;justify-content:flex-end;padding-right:7px;font-size:11px;color:#0d1020;background:linear-gradient(90deg,#e9ecf5,#c6cde2);border-right:2px solid #39436b;user-select:none}
+.key.black{background:linear-gradient(90deg,#232842,#11152a);color:#aeb9dc}
+.key.inScale{box-shadow:inset -4px 0 0 var(--accent2)}
+.key.isRoot{box-shadow:inset -4px 0 0 var(--accent);font-weight:800}
+.gridlines{position:absolute;top:0;bottom:0;pointer-events:none}
+.note{position:absolute;border-radius:5px;border:1px solid rgba(0,0,0,.55);cursor:grab;z-index:3;touch-action:none;overflow:hidden}
+.note:active{cursor:grabbing}
+.note.ghost{opacity:.32;pointer-events:none;z-index:2}
+.note.selected{outline:2px solid #fff;outline-offset:0;z-index:4}
+.note .vel{position:absolute;left:0;bottom:0;height:4px;background:rgba(255,255,255,.85);pointer-events:none}
+.note .grip{position:absolute;right:0;top:0;bottom:0;width:10px;cursor:ew-resize;background:linear-gradient(90deg,transparent,rgba(0,0,0,.35))}
+#playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--danger);box-shadow:0 0 10px var(--danger);z-index:6;pointer-events:none;display:none}
+.ruler{position:sticky;top:0;z-index:7;height:26px;background:#171e36;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.ruler span{position:absolute;top:4px;transform:translateX(4px);white-space:nowrap}
+.hint{color:var(--muted);font-size:13.5px}
+.hint b{color:var(--text)}
+.status{font-size:14px;color:var(--ok);min-height:1.5em}
+.status.err{color:var(--danger)}
+.grid2{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:860px){.grid2{grid-template-columns:1.2fr .8fr}}
+h2{margin:2px 0 8px;font-size:19px}
+ul{margin:6px 0;padding-left:20px;color:var(--muted)}
+li{margin:3px 0}
+code{background:#0f1426;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:.92em}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px;margin-top:6px}
+.filebtn{display:inline-flex;align-items:center}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.selinfo{font-size:14px;color:var(--muted)}
+.selinfo b{color:var(--accent)}
+@media(max-width:560px){.key{font-size:10px}input[type=range]{width:104px}}
+#roll{touch-action:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div>
+    <h1><span class="en">MIDI Sequencer</span>🎹 MIDI 編曲器</h1>
+    <p class="sub">鋼琴捲軸（piano roll）編曲：點格子放音符、拖曳移動、拉右緣改長度，四軌不同合成音色即時播放，並匯出真正的標準 MIDI 檔案 <code>.mid</code>，也能匯入既有的 <code>.mid</code> 繼續編輯。</p>
+  </div>
+  <div class="transport">
+    <button id="playBtn" class="primary" type="button">▶ 播放</button>
+    <button id="stopBtn" type="button">⏹ 停止</button>
+    <span class="pos" id="posLabel">小節 <b>1</b> · 拍 <b>1</b></span>
+  </div>
+</header>
+
+<section class="card" aria-label="編曲控制">
+  <div class="controls">
+    <label>速度 BPM <span><input type="range" id="bpmRange" min="40" max="240" step="1" value="112"> <span class="val" id="bpmVal">112</span></span></label>
+    <label>循環長度
+      <select id="barsSel"><option value="1">1 小節</option><option value="2">2 小節</option><option value="4" selected>4 小節</option><option value="8">8 小節</option></select>
+    </label>
+    <label>吸附格線
+      <select id="snapSel"><option value="480">四分音符</option><option value="240">八分音符</option><option value="120" selected>十六分音符</option><option value="60">三十二分音符</option></select>
+    </label>
+    <label>音階主音
+      <select id="rootSel"></select>
+    </label>
+    <label>音階（高亮／吸附）
+      <select id="scaleSel">
+        <option value="major" selected>大調 Major</option>
+        <option value="minor">自然小調 Minor</option>
+        <option value="penta">大調五聲 Pentatonic</option>
+        <option value="minorPenta">小調五聲</option>
+        <option value="blues">藍調 Blues</option>
+        <option value="none">不吸附（半音）</option>
+      </select>
+    </label>
+    <label>新音符力度 Velocity <span><input type="range" id="velRange" min="1" max="127" step="1" value="96"> <span class="val" id="velVal">96</span></span></label>
+  </div>
+  <div class="tracks" id="trackList" role="listbox" aria-label="音軌"></div>
+  <p class="hint" style="margin:12px 0 0">操作：<b>點空白處</b>新增音符（按住拖曳可拉長）· <b>拖曳音符</b>移動 · <b>拖右緣</b>改長度 · <b>右鍵／雙擊</b>刪除 · 選取後按 <b>Delete</b> 刪除、方向鍵微調 · 點左側琴鍵試聽。其他音軌的音符以半透明顯示。</p>
+</section>
+
+<section class="card" aria-label="鋼琴捲軸">
+  <div class="rollWrap" id="rollWrap"><div id="roll"></div></div>
+  <div class="controls" style="margin-top:12px">
+    <span class="selinfo" id="selInfo">未選取音符</span>
+    <label>選取音符力度 <span><input type="range" id="selVelRange" min="1" max="127" step="1" value="96" disabled> <span class="val" id="selVelVal">—</span></span></label>
+    <button id="delNoteBtn" type="button" class="danger" disabled>刪除選取音符</button>
+  </div>
+</section>
+
+<section class="card" aria-label="檔案與編輯">
+  <div class="controls">
+    <button id="demoBtn" type="button">🎼 載入示範曲</button>
+    <button id="undoBtn" type="button">↩ 復原</button>
+    <button id="redoBtn" type="button">↪ 重做</button>
+    <button id="clearTrackBtn" type="button">清除本軌</button>
+    <button id="clearAllBtn" type="button" class="danger">全部清除</button>
+    <span style="flex:1"></span>
+    <label class="btn filebtn" for="importFile">📥 匯入 .mid</label>
+    <input type="file" id="importFile" accept=".mid,.midi,audio/midi">
+    <button id="exportBtn" type="button" class="primary">📤 匯出 .mid</button>
+  </div>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>匯出的 MIDI 檔案</h2>
+    <ul>
+      <li>標準 MIDI 檔（SMF）<b>Format 1</b>：第 0 軌是指揮軌（速度 meta <code>FF 51</code>、拍號 <code>FF 58</code>），其後每軌一條音軌，含軌名與樂器 program change。</li>
+      <li>解析度 <b>480 ticks／四分音符</b>（PPQ），事件以 variable-length quantity 編碼 delta time，note-off 以 velocity 0 的 note-on 表示。</li>
+      <li>四軌分別對應 MIDI channel 1–4，力度（velocity）1–127 會完整寫入，可在任何 DAW（Logic、Ableton、FL Studio、MuseScore 等）開啟。</li>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>匯入 .mid 的範圍與限制</h2>
+    <ul>
+      <li>支援 Format 0／1、PPQ 時間單位；SMPTE 時間單位的檔案會被拒絕並說明原因。</li>
+      <li>只讀取 note on／off（running status、速度 meta 會解析）；彎音、控制訊息、歌詞等會略過。</li>
+      <li>最多取前 4 條含音符的音軌（略過 channel 10 鼓軌）；音高超出 C2–C6 的音符會捨棄，超過 8 小節的部分會截斷，並在狀態列回報數量。</li>
+    </ul>
+  </section>
+</div>
+
+<footer>
+  <p>免責聲明：本工具僅供教育與個人創作娛樂用途。所有編曲、匯入與匯出都在你的瀏覽器本機完成，不上傳任何檔案或資料；自動儲存僅使用瀏覽器 localStorage。匯入他人 MIDI 檔案前請自行確認著作權與授權，匯出作品的權利與責任由使用者自行承擔。合成音色為瀏覽器即時合成，與匯出 MIDI 在其他軟體中的音色可能不同。</p>
+</footer>
+</div>
+<script>
+'use strict';
+/* ================= 常數與狀態 ================= */
+var PPQ=480, BEATS_PER_BAR=4, LOW=36, HIGH=84; /* C2..C6 */
+var NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+var SCALES={major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],penta:[0,2,4,7,9],minorPenta:[0,3,5,7,10],blues:[0,3,5,6,7,10],none:[0,1,2,3,4,5,6,7,8,9,10,11]};
+var TRACK_DEFS=[
+ {id:'lead',name:'主旋律 Lead',desc:'方波合成 · Program 81',color:'#ffb02e',channel:0,program:80,wave:'square',gain:.16},
+ {id:'pad', name:'和聲 Pad',   desc:'三角波長音 · Program 89',color:'#4dd0e1',channel:1,program:88,wave:'triangle',gain:.20},
+ {id:'bass',name:'貝斯 Bass',  desc:'正弦低音 · Program 39',color:'#3ddc97',channel:2,program:38,wave:'sine',gain:.30},
+ {id:'pluck',name:'撥弦 Pluck',desc:'鋸齒短撥 · Program 46',color:'#ff7ac8',channel:3,program:45,wave:'sawtooth',gain:.13}
+];
+var nextId=1;
+var state={bpm:112,bars:4,snap:120,root:0,scale:'major',velocity:96,activeTrack:0,
+  notes:[],selectedId:null,playing:false,muted:[false,false,false,false],solo:[false,false,false,false]};
+var undoStack=[],redoStack=[];
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function totalTicks(){return state.bars*BEATS_PER_BAR*PPQ;}
+function noteName(midi){return NOTE_NAMES[((midi%12)+12)%12]+(Math.floor(midi/12)-1);}
+function freqOf(midi){return 440*Math.pow(2,(midi-69)/12);}
+function isBlack(midi){return [1,3,6,8,10].indexOf(((midi%12)+12)%12)>=0;}
+function ticksToSeconds(ticks,bpm){return ticks/PPQ*60/(bpm||state.bpm);}
+function secondsToTicks(sec,bpm){return sec*PPQ*(bpm||state.bpm)/60;}
+function isInScale(midi,root,scale){
+  var iv=SCALES[scale||state.scale]||SCALES.none, r=(root==null?state.root:root);
+  return iv.indexOf((((midi-r)%12)+12)%12)>=0;
+}
+function snapPitchToScale(midi,root,scale){
+  midi=clamp(Math.round(midi),LOW,HIGH);
+  var sc=scale||state.scale;
+  if(sc==='none')return midi;
+  if(isInScale(midi,root,sc))return midi;
+  for(var d=1;d<=6;d++){
+    if(midi+d<=HIGH&&isInScale(midi+d,root,sc))return midi+d;
+    if(midi-d>=LOW&&isInScale(midi-d,root,sc))return midi-d;
+  }
+  return midi;
+}
+function snapTick(t){var s=state.snap||120;return clamp(Math.round(t/s)*s,0,totalTicks()-s);}
+
+/* ================= 音符模型 ================= */
+function snapshot(){return JSON.stringify({notes:state.notes,bpm:state.bpm,bars:state.bars});}
+function pushUndo(){undoStack.push(snapshot());if(undoStack.length>80)undoStack.shift();redoStack.length=0;syncUndoBtns();}
+function restore(s){var o=JSON.parse(s);state.notes=o.notes;state.bpm=o.bpm;state.bars=o.bars;state.selectedId=null;
+  nextId=state.notes.reduce(function(m,n){return Math.max(m,n.id);},0)+1;syncControls();renderAll();saveLocal();}
+function undo(){if(!undoStack.length)return false;redoStack.push(snapshot());restore(undoStack.pop());syncUndoBtns();return true;}
+function redo(){if(!redoStack.length)return false;undoStack.push(snapshot());restore(redoStack.pop());syncUndoBtns();return true;}
+function addNote(track,pitch,start,duration,velocity,skipUndo){
+  if(!skipUndo)pushUndo();
+  var n={id:nextId++,track:clamp(track|0,0,3),pitch:clamp(Math.round(pitch),LOW,HIGH),
+    start:clamp(Math.round(start),0,totalTicks()-1),
+    duration:clamp(Math.round(duration)||state.snap,30,totalTicks()),
+    velocity:clamp(Math.round(velocity==null?state.velocity:velocity),1,127)};
+  n.duration=Math.min(n.duration,totalTicks()-n.start);
+  state.notes.push(n);state.selectedId=n.id;renderNotes();renderTracks();updateSelInfo();saveLocal();
+  return n;
+}
+function findNote(id){for(var i=0;i<state.notes.length;i++)if(state.notes[i].id===id)return state.notes[i];return null;}
+function moveNote(id,pitch,start){
+  var n=findNote(id);if(!n)return null;
+  n.pitch=clamp(Math.round(pitch),LOW,HIGH);
+  n.start=clamp(Math.round(start),0,totalTicks()-n.duration);
+  renderNotes();updateSelInfo();saveLocal();return n;
+}
+function resizeNote(id,duration){
+  var n=findNote(id);if(!n)return null;
+  n.duration=clamp(Math.round(duration),30,totalTicks()-n.start);
+  renderNotes();updateSelInfo();saveLocal();return n;
+}
+function deleteNote(id){
+  var i=state.notes.findIndex(function(n){return n.id===id;});
+  if(i<0)return false;
+  pushUndo();state.notes.splice(i,1);
+  if(state.selectedId===id)state.selectedId=null;
+  renderNotes();renderTracks();updateSelInfo();saveLocal();return true;
+}
+function clearTrack(t){pushUndo();state.notes=state.notes.filter(function(n){return n.track!==t;});state.selectedId=null;renderAll();saveLocal();}
+function clearAll(){pushUndo();state.notes=[];state.selectedId=null;renderAll();saveLocal();}
+function audible(t){
+  var anySolo=state.solo.some(Boolean);
+  return anySolo?!!state.solo[t]:!state.muted[t];
+}
+
+/* ================= 示範曲 ================= */
+function loadDemo(){
+  pushUndo();state.notes=[];state.bpm=112;state.bars=4;state.root=0;state.scale='major';
+  var B=PPQ;
+  /* 主旋律（C 大調）: [pitch, startBeat, durBeat, vel] */
+  var lead=[[72,0,1,104],[76,1,1,100],[79,2,1.5,108],[76,3.5,.5,92],[77,4,1,102],[76,5,1,98],[74,6,2,100],
+            [72,8,1,104],[74,9,1,98],[76,10,1.5,106],[74,11.5,.5,90],[72,12,3,110]];
+  var pad=[[60,0,4,70],[57,4,4,68],[53,8,4,68],[55,12,4,70],[64,0,4,58],[60,4,4,56],[57,8,4,56],[59,12,4,58]];
+  var bass=[[48,0,1,112],[48,1,1,96],[55,2,1,104],[48,3,1,96],[45,4,1,112],[45,5,1,96],[52,6,1,104],[45,7,1,96],
+            [41,8,1,112],[41,9,1,96],[48,10,1,104],[41,11,1,96],[43,12,1,112],[43,13,1,96],[50,14,1,104],[43,15,1,100]];
+  var pluck=[];[84,81,79,84].forEach(function(p,i){pluck.push([p,i*4+2,.5,64]);});
+  [lead,pad,bass,pluck].forEach(function(arr,t){
+    arr.forEach(function(a){state.notes.push({id:nextId++,track:t,pitch:a[0],start:Math.round(a[1]*B),duration:Math.round(a[2]*B),velocity:a[3]});});
+  });
+  state.selectedId=null;syncControls();renderAll();saveLocal();
+  setStatus('已載入示範曲（C 大調，4 小節，'+state.notes.length+' 個音符）。按 ▶ 播放，或直接匯出 .mid。');
+}
+
+/* ================= Standard MIDI File 編碼 ================= */
+function encodeVarLen(value){
+  value=Math.max(0,Math.round(value));
+  var bytes=[value&0x7F];value>>=7;
+  while(value>0){bytes.unshift((value&0x7F)|0x80);value>>=7;}
+  return bytes;
+}
+function strBytes(s){var b=[];for(var i=0;i<s.length;i++)b.push(s.charCodeAt(i)&0x7F);return b;}
+function u32be(n){return [(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];}
+function u16be(n){return [(n>>8)&255,n&255];}
+function metaEvent(delta,type,data){return encodeVarLen(delta).concat([0xFF,type],encodeVarLen(data.length),data);}
+function buildTrackChunk(events){ /* events: [{tick, bytes:[status,...]}] 已含絕對 tick */
+  events=events.slice().sort(function(a,b){return a.tick-b.tick||a.order-b.order;});
+  var out=[],last=0;
+  events.forEach(function(e){out=out.concat(encodeVarLen(e.tick-last),e.bytes);last=e.tick;});
+  out=out.concat(metaEvent(0,0x2F,[])); /* End of Track */
+  return strBytes('MTrk').concat(u32be(out.length),out);
+}
+/* 由狀態產生 Format 1 SMF bytes（Uint8Array）。可傳入自訂 {bpm,bars,notes} 供測試。 */
+function buildMidiBytes(src){
+  src=src||state;
+  var bpm=clamp(src.bpm||112,20,300), notes=src.notes||[];
+  var mpq=Math.round(60000000/bpm); /* microseconds per quarter note */
+  var conductor=[
+    {tick:0,order:0,bytes:[0xFF,0x03].concat(encodeVarLen(9),strBytes('Sequencer'))},
+    {tick:0,order:1,bytes:[0xFF,0x51,0x03,(mpq>>16)&255,(mpq>>8)&255,mpq&255]},
+    {tick:0,order:2,bytes:[0xFF,0x58,0x04,4,2,24,8]} /* 4/4 */
+  ];
+  var bytes=strBytes('MThd').concat(u32be(6),u16be(1),u16be(1+TRACK_DEFS.length),u16be(PPQ));
+  bytes=bytes.concat(buildTrackChunk(conductor));
+  TRACK_DEFS.forEach(function(td,t){
+    var ev=[
+      {tick:0,order:0,bytes:[0xFF,0x03].concat(encodeVarLen(td.id.length),strBytes(td.id))},
+      {tick:0,order:1,bytes:[0xC0|td.channel,td.program]}
+    ];
+    notes.filter(function(n){return n.track===t;}).forEach(function(n){
+      var pitch=clamp(Math.round(n.pitch),0,127),vel=clamp(Math.round(n.velocity),1,127);
+      var start=Math.max(0,Math.round(n.start)),dur=Math.max(1,Math.round(n.duration));
+      ev.push({tick:start,order:2,bytes:[0x90|td.channel,pitch,vel]});
+      ev.push({tick:start+dur,order:1,bytes:[0x90|td.channel,pitch,0]}); /* note-off 先於同 tick 的 note-on */
+    });
+    bytes=bytes.concat(buildTrackChunk(ev));
+  });
+  return new Uint8Array(bytes);
+}
+
+/* ================= Standard MIDI File 解析（匯入） ================= */
+function parseMidi(input){
+  var b=input instanceof Uint8Array?input:new Uint8Array(input);
+  function tag(o){return String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);}
+  function u32(o){return ((b[o]<<24)|(b[o+1]<<16)|(b[o+2]<<8)|b[o+3])>>>0;}
+  function u16(o){return (b[o]<<8)|b[o+1];}
+  if(b.length<14||tag(0)!=='MThd')throw new Error('不是有效的 MIDI 檔案（缺少 MThd 標頭）');
+  var headerLen=u32(4),format=u16(8),nTracks=u16(10),division=u16(12);
+  if(division&0x8000)throw new Error('此檔案使用 SMPTE 時間單位，本工具僅支援 PPQ');
+  if(!division)throw new Error('MIDI 檔案的 PPQ 為 0，無法解析');
+  var pos=8+headerLen,bpm=null,tracks=[],skippedDrums=0;
+  for(var ti=0;ti<nTracks&&pos+8<=b.length;ti++){
+    var chunkTag=tag(pos),chunkLen=u32(pos+4);pos+=8;
+    var end=Math.min(b.length,pos+chunkLen);
+    if(chunkTag!=='MTrk'){pos=end;continue;}
+    var tick=0,running=0,open={},notes=[],channels={};
+    function readVarLen(){
+      var v=0,guard=0;
+      while(pos<end&&guard++<5){var c=b[pos++];v=(v<<7)|(c&0x7F);if(!(c&0x80))break;}
+      return v;
+    }
+    while(pos<end){
+      tick+=readVarLen();
+      if(pos>=end)break;
+      var status=b[pos];
+      if(status&0x80){pos++;if(status<0xF0)running=status;}
+      else status=running; /* running status */
+      if(status===0xFF){ /* meta */
+        var type=b[pos++],len=readVarLen();
+        if(type===0x51&&len===3&&bpm===null){
+          var mpq=(b[pos]<<16)|(b[pos+1]<<8)|b[pos+2];
+          if(mpq>0)bpm=clamp(Math.round(60000000/mpq),40,240);
+        }
+        pos+=len;
+      }else if(status===0xF0||status===0xF7){ /* SysEx */
+        pos+=readVarLen();
+      }else{
+        var hi=status&0xF0,ch=status&0x0F;
+        var d1=b[pos++],d2=(hi===0xC0||hi===0xD0)?0:b[pos++];
+        if(hi===0x90&&d2>0){
+          channels[ch]=true;
+          (open[ch+':'+d1]=open[ch+':'+d1]||[]).push({start:tick,velocity:d2,channel:ch});
+        }else if(hi===0x80||(hi===0x90&&d2===0)){
+          var q=open[ch+':'+d1];
+          if(q&&q.length){var o=q.shift();
+            notes.push({pitch:d1,start:o.start,duration:Math.max(1,tick-o.start),velocity:o.velocity,channel:ch});}
+        }
+      }
+    }
+    /* 未關閉的音符：以軌尾 tick 收尾 */
+    Object.keys(open).forEach(function(k){open[k].forEach(function(o){
+      notes.push({pitch:+k.split(':')[1],start:o.start,duration:Math.max(1,tick-o.start),velocity:o.velocity,channel:o.channel});});});
+    pos=end;
+    var onlyDrums=notes.length>0&&Object.keys(channels).length===1&&!!channels[9];
+    tracks.push({notes:notes,onlyDrums:onlyDrums});
+  }
+  /* Format 1 首軌若無音符視為指揮軌跳過；其後依位置映射到 4 軌（保留空軌位置，
+     讓本工具匯出的檔案再匯入時音軌不移位），鼓軌位置留空。 */
+  var startIdx=(format===1&&tracks.length>1&&tracks[0].notes.length===0)?1:0;
+  var slots=tracks.slice(startIdx);
+  var noteTrackCount=slots.filter(function(s){return s.notes.length&&!s.onlyDrums;}).length;
+  skippedDrums=slots.filter(function(s){return s.onlyDrums;}).length;
+  var extraTracks=slots.slice(4).filter(function(s){return s.notes.length&&!s.onlyDrums;}).length;
+  /* 換算 ticks 到本工具 PPQ */
+  var scale=PPQ/division,out=[],droppedPitch=0,droppedLate=0,maxTick=0;
+  slots.slice(0,4).forEach(function(slot,t){
+    if(slot.onlyDrums)return;
+    var notes=slot.notes;
+    notes.forEach(function(n){
+      if(n.pitch<LOW||n.pitch>HIGH){droppedPitch++;return;}
+      var start=Math.round(n.start*scale),dur=Math.max(30,Math.round(n.duration*scale));
+      if(start>=8*BEATS_PER_BAR*PPQ){droppedLate++;return;}
+      maxTick=Math.max(maxTick,start+dur);
+      out.push({track:t,pitch:n.pitch,start:start,duration:dur,velocity:clamp(n.velocity,1,127)});
+    });
+  });
+  var bars=clamp(Math.ceil(maxTick/(BEATS_PER_BAR*PPQ))||1,1,8);
+  var limit=bars*BEATS_PER_BAR*PPQ;
+  out.forEach(function(n){n.duration=Math.min(n.duration,limit-n.start);});
+  return {format:format,division:division,bpm:bpm,notes:out,bars:bars,
+    sourceTracks:noteTrackCount,skippedDrums:skippedDrums,droppedPitch:droppedPitch,droppedLate:droppedLate,
+    extraTracks:extraTracks};
+}
+function importMidiBytes(input){
+  var r=parseMidi(input);
+  pushUndo();
+  state.bars=r.bars;
+  if(r.bpm)state.bpm=r.bpm;
+  state.notes=r.notes.map(function(n){n.id=nextId++;return n;});
+  state.selectedId=null;syncControls();renderAll();saveLocal();
+  var msg='已匯入 '+r.notes.length+' 個音符（'+Math.min(4,r.sourceTracks)+' 軌，'+r.bars+' 小節'+(r.bpm?'，'+r.bpm+' BPM':'')+'）';
+  var notes=[];
+  if(r.extraTracks)notes.push('略過多出的 '+r.extraTracks+' 軌');
+  if(r.skippedDrums)notes.push('略過 '+r.skippedDrums+' 軌鼓軌');
+  if(r.droppedPitch)notes.push('捨棄 '+r.droppedPitch+' 個超出 C2–C6 的音符');
+  if(r.droppedLate)notes.push('截斷 '+r.droppedLate+' 個超過 8 小節的音符');
+  setStatus(msg+(notes.length?'；'+notes.join('、')+'。':'。'));
+  return r;
+}
+
+/* ================= 畫面 ================= */
+var ROW_H=22,KEY_W=56,RULER_H=26,PX_PER_TICK=72/PPQ; /* 每拍 72px */
+var $=function(id){return document.getElementById(id);};
+var rollEl=$('roll'),rollWrap=$('rollWrap'),statusEl=$('status');
+function setStatus(msg,isErr){statusEl.textContent=msg||'';statusEl.className='status'+(isErr?' err':'');}
+function rollWidth(){return KEY_W+totalTicks()*PX_PER_TICK;}
+function rollHeight(){return RULER_H+(HIGH-LOW+1)*ROW_H;}
+
+function renderRoll(){
+  rollEl.style.width=rollWidth()+'px';
+  rollEl.style.height=rollHeight()+'px';
+  var beatPx=PPQ*PX_PER_TICK,barPx=beatPx*BEATS_PER_BAR;
+  rollEl.style.backgroundImage=
+    'repeating-linear-gradient(90deg,rgba(160,175,220,.35) 0 1px,transparent 1px '+barPx+'px),'+
+    'repeating-linear-gradient(90deg,rgba(120,135,190,.16) 0 1px,transparent 1px '+beatPx+'px)';
+  rollEl.style.backgroundPosition=KEY_W+'px 0';
+  var html='<div class="ruler" style="width:'+rollWidth()+'px">';
+  for(var bar=0;bar<state.bars;bar++)
+    html+='<span style="left:'+(KEY_W+bar*barPx)+'px">第 '+(bar+1)+' 小節</span>';
+  html+='</div>';
+  for(var p=HIGH;p>=LOW;p--){
+    var top=RULER_H+(HIGH-p)*ROW_H;
+    var cls='row'+(isBlack(p)?' black':'')+(isInScale(p)?' scale':'')+(((p-state.root)%12+12)%12===0&&state.scale!=='none'?' root':'');
+    var kcls='key'+(isBlack(p)?' black':'')+(isInScale(p)?' inScale':'')+(((p-state.root)%12+12)%12===0&&state.scale!=='none'?' isRoot':'');
+    html+='<div class="'+cls+'" data-pitch="'+p+'" style="top:'+top+'px;height:'+ROW_H+'px;width:'+rollWidth()+'px;position:absolute;left:0">'
+      +'<div class="'+kcls+'" data-key="'+p+'" title="試聽 '+noteName(p)+'">'+(p%12===0||p===HIGH?noteName(p):NOTE_NAMES[p%12])+'</div></div>';
+  }
+  html+='<div id="notesLayer"></div><div id="playhead"></div>';
+  rollEl.innerHTML=html;
+  renderNotes();
+}
+function renderNotes(){
+  var layer=$('notesLayer');if(!layer)return;
+  var html='';
+  /* 先畫其他軌（ghost），再畫目前軌 */
+  var sorted=state.notes.slice().sort(function(a,b){
+    return (a.track===state.activeTrack?1:0)-(b.track===state.activeTrack?1:0);});
+  sorted.forEach(function(n){
+    var td=TRACK_DEFS[n.track],ghost=n.track!==state.activeTrack;
+    var left=KEY_W+n.start*PX_PER_TICK,w=Math.max(8,n.duration*PX_PER_TICK-2);
+    var top=RULER_H+(HIGH-n.pitch)*ROW_H+2;
+    html+='<div class="note'+(ghost?' ghost':'')+(n.id===state.selectedId?' selected':'')+'" data-id="'+n.id+'" '
+      +'title="'+td.name+' '+noteName(n.pitch)+' 力度 '+n.velocity+'" '
+      +'style="left:'+left+'px;top:'+top+'px;width:'+w+'px;height:'+(ROW_H-4)+'px;background:'+td.color+';opacity:'+(ghost?0.32:(0.45+0.55*n.velocity/127)).toFixed(2)+'">'
+      +'<div class="vel" style="width:'+Math.round(n.velocity/127*100)+'%"></div><div class="grip"></div></div>';
+  });
+  layer.innerHTML=html;
+}
+function renderTracks(){
+  var el=$('trackList');el.innerHTML='';
+  TRACK_DEFS.forEach(function(td,t){
+    var count=state.notes.filter(function(n){return n.track===t;}).length;
+    var div=document.createElement('div');
+    div.className='track'+(t===state.activeTrack?' sel':'');
+    div.style.setProperty('--tc',td.color);
+    div.setAttribute('role','option');div.setAttribute('aria-selected',t===state.activeTrack?'true':'false');
+    div.innerHTML='<div class="tname"><span class="dot"></span>'+td.name+'</div>'
+      +'<div class="tdesc">'+td.desc+' · Channel '+(td.channel+1)+'</div>'
+      +'<div class="trow"><button type="button" data-act="mute" class="'+(state.muted[t]?'active':'')+'">'+(state.muted[t]?'🔇 靜音':'🔊 靜音')+'</button>'
+      +'<button type="button" data-act="solo" class="'+(state.solo[t]?'active':'')+'">Solo</button>'
+      +'<span class="cnt">'+count+' 個音符</span></div>';
+    div.addEventListener('click',function(e){
+      var act=e.target&&e.target.getAttribute&&e.target.getAttribute('data-act');
+      if(act==='mute'){state.muted[t]=!state.muted[t];renderTracks();return;}
+      if(act==='solo'){state.solo[t]=!state.solo[t];renderTracks();return;}
+      state.activeTrack=t;renderTracks();renderNotes();
+      setStatus('目前編輯：'+td.name+'（在捲軸上點按即可新增音符）');
+    });
+    el.appendChild(div);
+  });
+}
+function updateSelInfo(){
+  var n=findNote(state.selectedId),info=$('selInfo'),range=$('selVelRange');
+  if(!n){info.textContent='未選取音符';range.disabled=true;$('selVelVal').textContent='—';$('delNoteBtn').disabled=true;return;}
+  var bar=Math.floor(n.start/(BEATS_PER_BAR*PPQ))+1,beat=Math.floor(n.start%(BEATS_PER_BAR*PPQ)/PPQ)+1;
+  info.innerHTML='選取：<b>'+TRACK_DEFS[n.track].name+' · '+noteName(n.pitch)+'</b> 第 '+bar+' 小節第 '+beat+' 拍 · 長度 '+(n.duration/PPQ)+' 拍';
+  range.disabled=false;range.value=n.velocity;$('selVelVal').textContent=n.velocity;
+  $('delNoteBtn').disabled=false;
+}
+function syncUndoBtns(){$('undoBtn').disabled=!undoStack.length;$('redoBtn').disabled=!redoStack.length;}
+function syncControls(){
+  $('bpmRange').value=state.bpm;$('bpmVal').textContent=state.bpm;
+  $('barsSel').value=String(state.bars);$('snapSel').value=String(state.snap);
+  $('rootSel').value=String(state.root);$('scaleSel').value=state.scale;
+  $('velRange').value=state.velocity;$('velVal').textContent=state.velocity;
+}
+function renderAll(){renderRoll();renderTracks();updateSelInfo();syncUndoBtns();}
+
+/* ================= 本機儲存 ================= */
+var LS_KEY='midi-sequencer-v1';
+function saveLocal(){
+  try{localStorage.setItem(LS_KEY,JSON.stringify({notes:state.notes,bpm:state.bpm,bars:state.bars,root:state.root,scale:state.scale}));}catch(e){}
+}
+function loadLocal(){
+  try{
+    var raw=localStorage.getItem(LS_KEY);if(!raw)return false;
+    var o=JSON.parse(raw);if(!o||!Array.isArray(o.notes))return false;
+    state.notes=o.notes;state.bpm=clamp(o.bpm||112,40,240);state.bars=[1,2,4,8].indexOf(o.bars)>=0?o.bars:4;
+    state.root=clamp(o.root||0,0,11);state.scale=SCALES[o.scale]?o.scale:'major';
+    nextId=state.notes.reduce(function(m,n){return Math.max(m,n.id||0);},0)+1;
+    return true;
+  }catch(e){return false;}
+}
+
+/* ================= 合成播放 ================= */
+var audioCtx=null,master=null,voices=[],schedTimer=null,rafId=null;
+var playStartCtxTime=0,schedCursorTick=0; /* schedCursorTick 為絕對 tick（可超過一圈） */
+function ensureAudio(){
+  if(audioCtx)return audioCtx;
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  audioCtx=new AC();
+  master=audioCtx.createGain();master.gain.value=0.9;
+  if(audioCtx.createDynamicsCompressor){
+    var comp=audioCtx.createDynamicsCompressor();
+    master.connect(comp);comp.connect(audioCtx.destination);
+  }else master.connect(audioCtx.destination);
+  return audioCtx;
+}
+function playTone(track,pitch,when,durSec,velocity){
+  var ctx=ensureAudio();if(!ctx)return null;
+  var td=TRACK_DEFS[track];
+  var osc=ctx.createOscillator();osc.type=td.wave;osc.frequency.value=freqOf(pitch);
+  var filter=ctx.createBiquadFilter();filter.type='lowpass';
+  filter.frequency.value=track===2?900:(track===1?2200:5200);
+  var g=ctx.createGain(),peak=td.gain*(velocity/127);
+  var attack=track===1?Math.min(0.25,durSec*0.4):0.008;
+  var release=track===3?Math.min(0.12,durSec):Math.min(0.08,durSec*0.5);
+  g.gain.setValueAtTime(0.0001,when);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002,peak),when+attack);
+  if(track===3)g.gain.exponentialRampToValueAtTime(0.0001,when+Math.max(attack+0.05,durSec));
+  else{
+    g.gain.setValueAtTime(Math.max(0.0002,peak*0.85),Math.max(when+attack,when+durSec-release));
+    g.gain.exponentialRampToValueAtTime(0.0001,when+durSec);
+  }
+  osc.connect(filter);filter.connect(g);g.connect(master);
+  osc.start(when);osc.stop(when+durSec+0.05);
+  voices.push(osc);
+  if(voices.length>240)voices.splice(0,voices.length-240);
+  return osc;
+}
+function previewNote(track,pitch,velocity){
+  var ctx=ensureAudio();if(!ctx)return;
+  if(ctx.resume)ctx.resume();
+  playTone(track,pitch,ctx.currentTime,0.4,velocity||state.velocity);
+}
+function scheduleSlice(fromAbs,toAbs){
+  var total=totalTicks();
+  state.notes.forEach(function(n){
+    if(!audible(n.track))return;
+    var loopStart=Math.floor(fromAbs/total)*total;
+    for(var base=loopStart;base<toAbs;base+=total){
+      var abs=base+n.start;
+      if(abs>=fromAbs&&abs<toAbs){
+        var when=playStartCtxTime+ticksToSeconds(abs);
+        playTone(n.track,n.pitch,when,Math.max(0.05,ticksToSeconds(n.duration)),n.velocity);
+      }
+    }
+  });
+}
+function schedulerTick(){
+  if(!state.playing||!audioCtx)return;
+  var horizonAbs=secondsToTicks(audioCtx.currentTime-playStartCtxTime+0.18);
+  if(horizonAbs>schedCursorTick){scheduleSlice(schedCursorTick,horizonAbs);schedCursorTick=horizonAbs;}
+}
+function drawPlayhead(){
+  if(!state.playing)return;
+  var total=totalTicks();
+  var tick=secondsToTicks(audioCtx.currentTime-playStartCtxTime)%total;
+  if(tick<0)tick+=total;
+  var ph=$('playhead');
+  if(ph){ph.style.display='block';ph.style.left=(KEY_W+tick*PX_PER_TICK)+'px';}
+  var bar=Math.floor(tick/(BEATS_PER_BAR*PPQ))+1,beat=Math.floor(tick%(BEATS_PER_BAR*PPQ)/PPQ)+1;
+  $('posLabel').innerHTML='小節 <b>'+bar+'</b> · 拍 <b>'+beat+'</b>';
+  var x=KEY_W+tick*PX_PER_TICK;
+  if(x<rollWrap.scrollLeft+KEY_W||x>rollWrap.scrollLeft+rollWrap.clientWidth-40)
+    rollWrap.scrollLeft=Math.max(0,x-KEY_W-60);
+  rafId=requestAnimationFrame(drawPlayhead);
+}
+function play(){
+  var ctx=ensureAudio();
+  if(!ctx){setStatus('此瀏覽器不支援 WebAudio，無法播放。',true);return false;}
+  if(ctx.resume)ctx.resume();
+  stopPlayback(true);
+  state.playing=true;
+  playStartCtxTime=ctx.currentTime+0.08;schedCursorTick=0;
+  schedulerTick();
+  schedTimer=setInterval(schedulerTick,25);
+  rafId=requestAnimationFrame(drawPlayhead);
+  $('playBtn').textContent='⏸ 播放中…';
+  setStatus('播放中：'+state.bpm+' BPM，'+state.bars+' 小節循環。');
+  return true;
+}
+function stopPlayback(keepLabel){
+  state.playing=false;
+  if(schedTimer){clearInterval(schedTimer);schedTimer=null;}
+  if(rafId){cancelAnimationFrame(rafId);rafId=null;}
+  voices.forEach(function(v){try{v.stop();}catch(e){}});
+  voices=[];
+  var ph=$('playhead');if(ph)ph.style.display='none';
+  $('playBtn').textContent='▶ 播放';
+  if(!keepLabel)$('posLabel').innerHTML='小節 <b>1</b> · 拍 <b>1</b>';
+}
+
+/* ================= 鋼琴捲軸互動 ================= */
+function pointerPos(e){
+  var rect=rollEl.getBoundingClientRect();
+  var x=e.clientX-rect.left,y=e.clientY-rect.top;
+  return {x:x,y:y,tick:(x-KEY_W)/PX_PER_TICK,pitch:HIGH-Math.floor((y-RULER_H)/ROW_H)};
+}
+var drag=null;
+rollEl.addEventListener('pointerdown',function(e){
+  var keyEl=e.target.closest?e.target.closest('[data-key]'):null;
+  if(keyEl){previewNote(state.activeTrack,+keyEl.getAttribute('data-key'));return;}
+  var pos=pointerPos(e);
+  if(pos.y<RULER_H||pos.x<KEY_W)return;
+  var noteEl=e.target.closest?e.target.closest('.note'):null;
+  if(e.button===2)return; /* 右鍵刪除在 contextmenu 處理 */
+  if(noteEl&&!noteEl.classList.contains('ghost')){
+    var n=findNote(+noteEl.getAttribute('data-id'));if(!n)return;
+    state.selectedId=n.id;renderNotes();updateSelInfo();
+    var rect=noteEl.getBoundingClientRect();
+    var mode=(e.clientX>rect.right-12)?'resize':'move';
+    pushUndo();
+    drag={mode:mode,id:n.id,startTick:pos.tick,startPitch:pos.pitch,origStart:n.start,origPitch:n.pitch,origDur:n.duration,lastPitch:n.pitch};
+    previewNote(n.track,n.pitch,n.velocity);
+  }else{
+    var pitch=snapPitchToScale(clamp(pos.pitch,LOW,HIGH));
+    var start=snapTick(pos.tick);
+    pushUndo();
+    var created=addNote(state.activeTrack,pitch,start,state.snap,state.velocity,true);
+    drag={mode:'create',id:created.id,startTick:start,lastPitch:pitch};
+    previewNote(created.track,pitch,created.velocity);
+  }
+  if(e.preventDefault)e.preventDefault();
+});
+window.addEventListener('pointermove',function(e){
+  if(!drag)return;
+  var pos=pointerPos(e),n=findNote(drag.id);if(!n)return;
+  if(drag.mode==='move'){
+    var dTick=Math.round((pos.tick-drag.startTick)/state.snap)*state.snap;
+    var pitch=snapPitchToScale(clamp(drag.origPitch+(pos.pitch-drag.startPitch),LOW,HIGH));
+    moveNote(n.id,pitch,drag.origStart+dTick);
+    if(pitch!==drag.lastPitch){drag.lastPitch=pitch;previewNote(n.track,pitch,n.velocity);}
+  }else if(drag.mode==='resize'||drag.mode==='create'){
+    var endTick=Math.round(pos.tick/state.snap)*state.snap;
+    resizeNote(n.id,Math.max(state.snap,endTick-n.start));
+  }
+});
+window.addEventListener('pointerup',function(){
+  if(!drag)return;
+  drag=null;renderTracks();updateSelInfo();saveLocal();syncUndoBtns();
+});
+rollEl.addEventListener('contextmenu',function(e){
+  var noteEl=e.target.closest?e.target.closest('.note'):null;
+  if(noteEl){e.preventDefault();deleteNote(+noteEl.getAttribute('data-id'));setStatus('已刪除音符（可按復原還原）。');}
+});
+rollEl.addEventListener('dblclick',function(e){
+  var noteEl=e.target.closest?e.target.closest('.note'):null;
+  if(noteEl&&!noteEl.classList.contains('ghost')){deleteNote(+noteEl.getAttribute('data-id'));setStatus('已刪除音符（可按復原還原）。');}
+});
+document.addEventListener('keydown',function(e){
+  var tag=(e.target&&e.target.tagName)||'';
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA')return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
+  if(e.key===' '){e.preventDefault();state.playing?stopPlayback():play();return;}
+  var n=findNote(state.selectedId);if(!n)return;
+  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteNote(n.id);setStatus('已刪除音符。');}
+  else if(e.key==='ArrowLeft'){e.preventDefault();pushUndo();moveNote(n.id,n.pitch,n.start-state.snap);}
+  else if(e.key==='ArrowRight'){e.preventDefault();pushUndo();moveNote(n.id,n.pitch,n.start+state.snap);}
+  else if(e.key==='ArrowUp'){e.preventDefault();pushUndo();var p1=snapPitchToScale(n.pitch+1);moveNote(n.id,p1,n.start);previewNote(n.track,p1,n.velocity);}
+  else if(e.key==='ArrowDown'){e.preventDefault();pushUndo();var p2=snapPitchToScale(n.pitch-1);moveNote(n.id,p2,n.start);previewNote(n.track,p2,n.velocity);}
+});
+
+/* ================= 控制項接線 ================= */
+(function initRootOptions(){
+  var sel=$('rootSel');
+  NOTE_NAMES.forEach(function(n,i){
+    var o=document.createElement('option');o.value=String(i);o.textContent=n;sel.appendChild(o);
+  });
+})();
+$('bpmRange').addEventListener('input',function(e){state.bpm=+e.target.value;$('bpmVal').textContent=state.bpm;saveLocal();});
+$('barsSel').addEventListener('change',function(e){
+  pushUndo();state.bars=+e.target.value;
+  var limit=totalTicks();
+  state.notes=state.notes.filter(function(n){return n.start<limit;});
+  state.notes.forEach(function(n){n.duration=Math.min(n.duration,limit-n.start);});
+  renderAll();saveLocal();setStatus('循環長度改為 '+state.bars+' 小節（超出範圍的音符已移除，可復原）。');
+});
+$('snapSel').addEventListener('change',function(e){state.snap=+e.target.value;});
+$('rootSel').addEventListener('change',function(e){state.root=+e.target.value;renderRoll();saveLocal();});
+$('scaleSel').addEventListener('change',function(e){
+  state.scale=e.target.value;renderRoll();saveLocal();
+  setStatus(state.scale==='none'?'已關閉音階吸附，可自由使用半音。':'音階高亮已更新；新增／移動音符會吸附到音階內音高。');
+});
+$('velRange').addEventListener('input',function(e){state.velocity=+e.target.value;$('velVal').textContent=state.velocity;});
+$('selVelRange').addEventListener('input',function(e){
+  var n=findNote(state.selectedId);if(!n)return;
+  n.velocity=+e.target.value;$('selVelVal').textContent=n.velocity;renderNotes();saveLocal();
+});
+$('delNoteBtn').addEventListener('click',function(){if(state.selectedId!=null)deleteNote(state.selectedId);});
+$('playBtn').addEventListener('click',function(){state.playing?stopPlayback():play();});
+$('stopBtn').addEventListener('click',function(){stopPlayback();setStatus('已停止。');});
+$('demoBtn').addEventListener('click',loadDemo);
+$('undoBtn').addEventListener('click',function(){if(undo())setStatus('已復原。');});
+$('redoBtn').addEventListener('click',function(){if(redo())setStatus('已重做。');});
+$('clearTrackBtn').addEventListener('click',function(){
+  clearTrack(state.activeTrack);setStatus('已清除「'+TRACK_DEFS[state.activeTrack].name+'」（可復原）。');
+});
+$('clearAllBtn').addEventListener('click',function(){clearAll();setStatus('已清除全部音符（可復原）。');});
+$('exportBtn').addEventListener('click',function(){
+  var bytes=buildMidiBytes();
+  var blob=new Blob([bytes],{type:'audio/midi'});
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a');a.href=url;a.download='midi-sequencer-'+state.bpm+'bpm.mid';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url);},2000);
+  setStatus('已匯出 .mid（Format 1，'+bytes.length+' bytes，'+state.notes.length+' 個音符，'+state.bpm+' BPM）。');
+});
+$('importFile').addEventListener('change',function(e){
+  var file=e.target.files&&e.target.files[0];if(!file)return;
+  var done=function(buf){
+    try{importMidiBytes(new Uint8Array(buf));}
+    catch(err){setStatus('匯入失敗：'+err.message,true);}
+    e.target.value='';
+  };
+  if(file.arrayBuffer)file.arrayBuffer().then(done,function(){setStatus('讀取檔案失敗。',true);});
+  else{
+    var reader=new FileReader();
+    reader.onload=function(){done(reader.result);};
+    reader.onerror=function(){setStatus('讀取檔案失敗。',true);};
+    reader.readAsArrayBuffer(file);
+  }
+});
+
+/* ================= 初始化 ================= */
+if(!loadLocal()){loadDemo();undoStack.length=0;redoStack.length=0;}
+syncControls();renderAll();
+rollWrap.scrollTop=Math.max(0,(HIGH-79)*ROW_H-40); /* 捲到主旋律附近 */
+if(!statusEl.textContent)setStatus('已還原上次編輯（'+state.notes.length+' 個音符）。');
+
+/* 測試／除錯掛勾 */
+window.__app={state:state,TRACK_DEFS:TRACK_DEFS,SCALES:SCALES,PPQ:PPQ,LOW:LOW,HIGH:HIGH,
+  totalTicks:totalTicks,noteName:noteName,freqOf:freqOf,ticksToSeconds:ticksToSeconds,secondsToTicks:secondsToTicks,
+  isInScale:isInScale,snapPitchToScale:snapPitchToScale,snapTick:snapTick,
+  addNote:addNote,moveNote:moveNote,resizeNote:resizeNote,deleteNote:deleteNote,findNote:findNote,
+  clearTrack:clearTrack,clearAll:clearAll,loadDemo:loadDemo,undo:undo,redo:redo,audible:audible,
+  encodeVarLen:encodeVarLen,buildMidiBytes:buildMidiBytes,parseMidi:parseMidi,importMidiBytes:importMidiBytes,
+  play:play,stopPlayback:stopPlayback,previewNote:previewNote,renderAll:renderAll};
+</script>
+</body>
+</html>
